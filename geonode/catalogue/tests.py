@@ -18,6 +18,7 @@
 #########################################################################
 import logging
 import xml.etree.ElementTree as ET
+from urllib.parse import quote
 
 from django.db.models import Q
 from django.template.loader import get_template
@@ -181,6 +182,66 @@ class UUIDResolverTest(GeoNodeBaseTestSupport):
         with self.assertRaises(PermissionDenied) as context:
             resolve_uuid(request, self.dataset.uuid)
         self.assertTrue("Permission Denied" in str(context.exception))
+
+
+class GetRecordByIdOutputSchemasTest(GeoNodeBaseTestSupport):
+    """GetRecordById answers in every output schema the catalogue advertises (Hydrata TASK-4774).
+
+    The DIF writer puts the mapped publisher straight into XML text, so a
+    list-valued ``publisher`` made every DIF request raise TypeError (HTTP 500).
+    """
+
+    CSW_URL = "http://localhost:8000/catalogue/csw?service=CSW&version=2.0.2"
+    OWS_NS = "{http://www.opengis.net/ows}"
+
+    def setUp(self):
+        self.dataset = create_single_dataset(name="test_output_schemas_dataset")
+        self.publisher = get_user_model().objects.create(
+            username="csw_publisher", first_name="Pat", last_name="Publisher"
+        )
+        self.dataset.publisher = self.publisher
+
+    def _get(self, query):
+        request = RequestFactory().get(f"{self.CSW_URL}&{query}")
+        # the owner (a superuser) always sees the record, whatever its permissions
+        request.user = self.dataset.owner
+        return csw_global_dispatch(request)
+
+    def _advertised_output_schemas(self):
+        response = self._get("request=GetCapabilities")
+        self.assertEqual(200, response.status_code)
+        root = ET.fromstring(response.content)
+        for operation in root.iter(f"{self.OWS_NS}Operation"):
+            if operation.attrib.get("name") != "GetRecordById":
+                continue
+            for parameter in operation.iter(f"{self.OWS_NS}Parameter"):
+                if parameter.attrib.get("name") == "outputSchema":
+                    return [value.text for value in parameter.iter(f"{self.OWS_NS}Value")]
+        return []
+
+    def test_get_record_by_id_answers_in_every_advertised_output_schema(self):
+        schemas = self._advertised_output_schemas()
+        self.assertIn("http://gcmd.gsfc.nasa.gov/Aboutus/xml/dif/", schemas)
+        for schema in schemas:
+            with self.subTest(outputschema=schema):
+                response = self._get(
+                    f"request=GetRecordById&elementsetname=full&id={self.dataset.uuid}&outputschema={quote(schema, safe='')}"
+                )
+                self.assertEqual(200, response.status_code)
+                root = ET.fromstring(response.content)
+                self.assertNotIn("ExceptionReport", root.tag)
+                self.assertEqual(1, len(list(root)), f"no record returned for {schema}")
+
+    def test_dif_publisher_is_the_publisher_name_as_text(self):
+        response = self._get(
+            f"request=GetRecordById&elementsetname=full&id={self.dataset.uuid}"
+            "&outputschema=http%3A%2F%2Fgcmd.gsfc.nasa.gov%2FAboutus%2Fxml%2Fdif%2F"
+        )
+        self.assertEqual(200, response.status_code)
+        root = ET.fromstring(response.content)
+        publisher = root.find(".//{http://gcmd.gsfc.nasa.gov/Aboutus/xml/dif/}Dataset_Publisher")
+        self.assertIsNotNone(publisher)
+        self.assertEqual("Pat Publisher", publisher.text)
 
 
 class CatalogueMetadataTemplateTest(GeoNodeBaseTestSupport):
