@@ -1,7 +1,9 @@
 # native dependencies
 Pillow==11.3.0
-lxml==5.2.1
-psycopg2==2.9.9
+lxml==5.2.1; python_version < "3.14"
+lxml==6.2.1; python_version >= "3.14"
+psycopg2==2.9.9; python_version < "3.14"
+psycopg2==2.9.13; python_version >= "3.14"
 Django==5.2.12
 
 # Other
@@ -52,7 +54,8 @@ OWSLib==0.34.1
 SQLAlchemy==2.0.43 # required by PyCSW
 Shapely==2.1.2
 mercantile==1.2.1
-numpy==2.2.*
+numpy==2.2.*; python_version < "3.14"
+numpy==2.3.*; python_version >= "3.14"
 Jinja2==3.1.6
 
 # # Apps with packages provided in GeoNode's PPA on Launchpad.
@@ -120,7 +123,9 @@ requests==2.32.5
 timeout-decorator==0.5.0
 pylibmc==1.6.3
 sherlock==0.4.1
-GDAL==3.8.4
+# The binding must equal the system GDAL: 3.8.4 is Ubuntu 24.04 (Python 3.12), 3.12.2 is Ubuntu 26.04 (Python 3.14)
+GDAL==3.8.4; python_version < "3.14"
+GDAL==3.12.2; python_version >= "3.14"
 psutil==5.9.8
 django-cors-headers==4.9.0
 django-user-agents==0.4.0
